@@ -1,0 +1,40 @@
+name: parcial2-node
+
+services:
+  db:
+    image: mongo:6.0
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build: .
+    ports:
+      - "8183:4000"
+    environment:
+      PORT: 4000
+      DB_URL: mongodb://db:27017/crud-mean
+      JWT_SECRET: "${JWT_SECRET:?Configure JWT_SECRET}"
+    volumes:
+      - uploads_data:/app/public
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./front/react-jwt-auth
+    ports:
+      - "3003:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  mongo_data:
+  uploads_data:

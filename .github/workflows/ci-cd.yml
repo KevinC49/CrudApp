@@ -1,0 +1,77 @@
+name: CI-CD Node React MongoDB
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parcial2-node
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: [self-hosted, Linux, X64, parcial2-node]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" config --quiet
+
+      - name: Validate backend syntax
+        run: |
+          docker run --rm \
+            -v "$PWD:/app:ro" \
+            -w /app \
+            node:18-bullseye-slim \
+            node --check server.js
+
+  build:
+    name: Build
+    needs: test
+    runs-on: [self-hosted, Linux, X64, parcial2-node]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Docker images
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" build
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: [self-hosted, Linux, X64, parcial2-node]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Deploy services
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" up -d --no-build
+
+      - name: Verify MongoDB
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" exec -T db mongosh --quiet --eval "db.adminCommand('ping')"
+
+      - name: Verify frontend
+        run: |
+          curl --fail --retry 20 --retry-delay 3 --retry-all-errors http://localhost:3003
+
+      - name: Verify backend
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" exec -T backend node -e "fetch('http://localhost:4000/').then(r => {if(r.status >= 500) process.exit(1); console.log('Backend HTTP:', r.status)}).catch(() => process.exit(1))"
+
+      - name: Show containers
+        run: |
+          docker compose --env-file "$HOME/.config/parcial2/node.env" ps
